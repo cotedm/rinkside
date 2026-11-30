@@ -4,7 +4,11 @@ A phone-friendly hockey tracker for six players. Record shifts, tally shots and 
 
 ## Use
 
-Enter six jersey numbers to start a game. Track up to two players on the ice at a time. The lineup warns whenever fewer than two are on the ice during a game. Tap a bench player to fill an open spot, or choose who they replace when both spots are full, and enter the countdown clock time. Tap an on-ice player to select them for tallies.
+Enter six jersey numbers to start a game. Track up to two players on the ice at a time. The lineup warns whenever fewer than two are on the ice during a game. Tap a bench player to fill an open spot. When both spots are full, tapping a bench jersey opens a pair change with that incoming player already selected; choose the second player and enter the countdown clock time once. Tap an on-ice player to manage their individual shift.
+
+Every shot or zone tally tap adds one to both players currently on the ice. Each button displays the current-shift count for each player. If only one player is on the ice, only that player receives the tally and the lineup warning stays visible. A single Undo reverses the tap for every recipient.
+
+Use **Change pair** to select two bench players and enter one clock time. This ends both outgoing shifts and starts both incoming shifts together. Pair changes are the default. Select **Change one player instead** in the pair dialog when only one player is coming off. You can switch back with **Change both players instead**. One Undo reverses the entire pair change, restoring both outgoing players and their shift counts. Canceling the dialog records nothing.
 
 Periods last 15 minutes. The game clock is entered manually. Shift and strength durations advance through the most recently entered game time. A strength selection persists until changed. Player ice time is split at strength changes and totaled across all shifts. Tallies use the last entered game clock as a reference; saved tally events also retain a separate recording timestamp.
 
@@ -41,4 +45,4 @@ When shipping changes to app shell files, increment the service worker cache ver
 
 The on-screen Game totals table shows the same per-player strength times as `MM:SS`. Swipe the table horizontally to see additional strength columns.
 
-Exporting never ends or erases a game. In-progress totals are measured through the most recently entered clock, which is included in the CSV. Undo reverses the most recent recording action, including substitutions, strength changes, period changes, and finishing a game. It also recalculates strength totals and removes a strength column if its only recorded appearance is undone. Existing saved games remain readable.
+Exporting never ends or erases a game. In-progress totals are measured through the most recently entered clock, which is included in the CSV. Undo reverses the most recent recording action, including substitutions, strength changes, period changes, and finishing a game. It also recalculates strength totals and removes a strength column if its only recorded appearance is undone. Existing saved games remain readable; older tallies keep their original per-player counts, and new taps credit everyone currently on the ice.

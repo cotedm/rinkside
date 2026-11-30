@@ -21,6 +21,11 @@ export function derive(game) {
     shift.end_elapsed = at; shift.end_remaining = remaining; shift.end_period = period;
     delete state.active[player];
   };
+  const startShift = (player, event, at) => {
+    const shift = { id: event.type === 'pair_change' ? `${event.id}:${player}` : event.id, player, period: event.period, start_remaining: event.remaining, start_elapsed: at, end_elapsed: null, end_remaining: null, end_period: null, ...emptyStats() };
+    state.shifts.push(shift); state.active[player] = shift;
+    state.totals[player].shifts++;
+  };
   const closeSegment = (at, remaining) => {
     segment.end_elapsed = at; segment.end_remaining = remaining;
     state.segments.push(segment);
@@ -36,9 +41,11 @@ export function derive(game) {
     state.period = event.period; state.remaining = event.remaining;
     if (event.type === 'substitution') {
       if (event.outPlayer) closeShift(event.outPlayer, at, event.remaining, event.period);
-      const shift = { id: event.id, player: event.inPlayer, period: event.period, start_remaining: event.remaining, start_elapsed: at, end_elapsed: null, end_remaining: null, end_period: null, ...emptyStats() };
-      state.shifts.push(shift); state.active[event.inPlayer] = shift;
-      state.totals[event.inPlayer].shifts++;
+      startShift(event.inPlayer, event, at);
+    }
+    if (event.type === 'pair_change') {
+      for (const player of event.outPlayers) closeShift(player, at, event.remaining, event.period);
+      for (const player of event.inPlayers) startShift(player, event, at);
     }
     if (event.type === 'leave') closeShift(event.player, at, event.remaining, event.period);
     if (event.type === 'strength') {
@@ -47,8 +54,11 @@ export function derive(game) {
       segment = { strength: state.strength, period: event.period, start_remaining: event.remaining, start_elapsed: at, end_remaining: null, end_elapsed: null };
     }
     if (event.type === 'stat') {
-      state.totals[event.player][event.metric]++;
-      state.active[event.player][event.metric]++;
+      // Earlier versions stored one player per tap. Preserve those saved counts.
+      for (const player of event.players ?? [event.player]) {
+        state.totals[player][event.metric]++;
+        state.active[player][event.metric]++;
+      }
     }
     if (event.type === 'end') {
       for (const player of Object.keys(state.active)) closeShift(player, at, event.remaining, event.period);
@@ -81,12 +91,23 @@ export function record(game, action) {
     if (!game.roster.includes(action.inPlayer) || state.active[action.inPlayer]) throw Error('Choose a player who is on the bench.');
     if (action.outPlayer && !state.active[action.outPlayer]) throw Error('The player being replaced must be on the ice.');
     if (Object.keys(state.active).length + (action.outPlayer ? 0 : 1) > MAX_ON_ICE) throw Error('Only two players can be on the ice. Replace an on-ice player, or end a shift first.');
+  } else if (action.type === 'pair_change') {
+    const players = Object.keys(state.active);
+    if (players.length !== MAX_ON_ICE) throw Error('Put two players on the ice before changing the pair.');
+    if (!Array.isArray(action.inPlayers) || action.inPlayers.length !== MAX_ON_ICE || new Set(action.inPlayers).size !== MAX_ON_ICE || action.inPlayers.some(n => !game.roster.includes(n) || state.active[n])) throw Error('Choose two different players from the bench.');
+    event.inPlayers = [...action.inPlayers];
+    event.outPlayers = players;
   } else if (action.type === 'leave') {
     if (!state.active[action.player]) throw Error('That player is already on the bench.');
   } else if (action.type === 'stat') {
-    if (!state.active[action.player] || !METRICS.includes(action.metric)) throw Error('Select a player on the ice first.');
+    const players = Object.keys(state.active);
+    if (!players.length || !METRICS.includes(action.metric)) throw Error('Put a player on the ice before recording a tally.');
+    if (players.length > MAX_ON_ICE) throw Error('End a shift to return to two players before recording a tally.');
+    event.players = players;
+    event.shift_ids = Object.fromEntries(players.map(n => [n, state.active[n].id]));
+    delete event.player;
+    delete event.shift_id;
     event.strength = state.strength;
-    event.shift_id = state.active[action.player].id;
     event.clock_source = 'last_entered_clock';
     event.remaining = state.remaining;
   } else if (action.type === 'strength') {
@@ -102,8 +123,9 @@ export function describe(event) {
   switch (event.type) {
     case 'start': return 'Game started';
     case 'substitution': return `#${event.inPlayer} on${event.outPlayer ? ` · #${event.outPlayer} off` : ''}`;
+    case 'pair_change': return `${event.inPlayers.map(n => `#${n}`).join(' + ')} on · ${event.outPlayers.map(n => `#${n}`).join(' + ')} off`;
     case 'leave': return `#${event.player} off the ice`;
-    case 'stat': return `${LABELS[event.metric]} · #${event.player}`;
+    case 'stat': return `${LABELS[event.metric]} · ${(event.players ?? [event.player]).map(n => `#${n}`).join(' + ')}`;
     case 'strength': return `Strength changed to ${event.strength}`;
     case 'clock': return 'Clock updated';
     case 'period': return `Period ${event.period} started · shifts cleared`;

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'rinkside-shell:' + self.registration.scope + ':';
-const CACHE = CACHE_PREFIX + 'v4';
+const CACHE = CACHE_PREFIX + 'v5';
 const SHELL = ['./', './index.html', './style.css', './app.mjs', './model.mjs', './icon.svg', './icon-192.png', './icon-512.png', './manifest.webmanifest'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -54,7 +54,7 @@ function commit(action, selectedPlayer) {
 function performUndo() {
   try {
     const game = current(), last = game.events.at(-1);
-    changeGame(undo(game), last.outPlayer ?? last.player ?? selected);
+    changeGame(undo(game), last.outPlayers?.[0] ?? last.outPlayer ?? last.player ?? selected);
     showToast(`Undone: ${describe(last)}`);
   } catch (error) { showToast(error.message); }
 }
@@ -85,14 +85,14 @@ function renderSetup() {
   });
 }
 function activityItems(events) {
-  return events.slice().reverse().map(event => `<li class="activity-item"><div class="activity-icon" aria-hidden="true">${event.type === 'stat' ? '+' : event.type === 'substitution' ? '↔' : event.type === 'strength' ? 'S' : '◷'}</div><div class="activity-content"><strong>${esc(describe(event))}</strong><small>${event.type === 'stat' ? `${esc(event.strength)} · clock reference` : event.type === 'period' ? 'New period · 15-minute clock' : 'Recorded game time'}</small></div><span class="activity-time">P${event.period} · ${clock(event.remaining)}</span></li>`).join('');
+  return events.slice().reverse().map(event => `<li class="activity-item"><div class="activity-icon" aria-hidden="true">${event.type === 'stat' ? '+' : ['substitution', 'pair_change'].includes(event.type) ? '↔' : event.type === 'strength' ? 'S' : '◷'}</div><div class="activity-content"><strong>${esc(describe(event))}</strong><small>${event.type === 'stat' ? `${esc(event.strength)} · clock reference` : event.type === 'period' ? 'New period · 15-minute clock' : 'Recorded game time'}</small></div><span class="activity-time">P${event.period} · ${clock(event.remaining)}</span></li>`).join('');
 }
 function render() {
   const game = current();
   if (!game) return renderSetup();
-  const state = derive(game), active = state.active[selected], tally = active ?? Object.fromEntries(METRICS.map(k => [k, 0]));
-  const live = !!active && !state.ended;
-  const activeCount = Object.keys(state.active).length;
+  const state = derive(game), active = state.active[selected];
+  const activePlayers = Object.keys(state.active), activeCount = activePlayers.length;
+  const live = activeCount > 0 && activeCount <= MAX_ON_ICE && !state.ended;
   const lineupWarning = state.ended || activeCount === MAX_ON_ICE ? '' : activeCount === 0 ? 'No players on ice. Add two players.' : activeCount === 1 ? 'Only 1 of 2 players on ice. Add one more.' : `${activeCount} players on ice. End a shift to get back to two.`;
   const recent = game.events.filter(e => e.type !== 'start').slice(-5);
   const currentSegment = state.segments.at(-1);
@@ -101,9 +101,9 @@ function render() {
     ${state.ended ? '<div class="ended-banner">Game saved. Export your results below, or use Undo to reopen the game.</div>' : ''}
     <div class="game-grid"><div class="main-column">
       <section class="card clock-card" aria-label="Game clock"><div class="clock-top"><p class="eyebrow">Last entered game clock</p><button class="period-button" id="period-button" ${state.ended ? 'disabled' : ''}>Period ${state.period}</button></div><div class="clock-main"><button id="clock-button" class="clock-value" aria-label="Update game clock, currently ${clock(state.remaining)}" ${state.ended ? 'disabled' : ''}>${clock(state.remaining)}${icons.edit}</button><div class="clock-aside"><div class="strength-value">${state.strength}</div><p class="hint">${clock(segmentSeconds)} this interval</p></div></div><div class="clock-footer"><span>Manual clock · durations through P${state.period} ${clock(state.remaining)}</span><button id="clock-update" ${state.ended ? 'disabled' : ''}>Update time</button></div></section>
-      <section class="card"><div class="section-heading"><h2>Your lineup</h2><span class="hint">${activeCount} / ${MAX_ON_ICE} on ice</span></div><div class="roster">${game.roster.map(n => `<button class="jersey ${state.active[n] ? 'on' : ''} ${selected === n ? 'selected' : ''}" data-player="${n}" aria-pressed="${selected === n}" aria-label="Player ${n}, ${state.active[n] ? 'on ice, select for tallies' : 'on bench, start shift'}" ${state.ended ? 'disabled' : ''}><span class="jersey-number">${n}</span><span class="jersey-status">${state.active[n] ? 'On ice' : 'Bench'}</span></button>`).join('')}</div>${lineupWarning ? `<p class="lineup-warning" role="status">${icons.info}${lineupWarning}</p>` : '<p class="roster-hint">' + icons.info + ' Tap a bench player to record a change.</p>'}</section>
-      <section class="card tally-card"><div class="section-heading"><div class="player-context"><div class="player-tag">${selected ? `#${selected}` : '—'}</div><div><h2>${selected ? `Player ${selected}` : 'Select a player'}</h2><p>${active ? `Current shift · on at ${clock(active.start_remaining)}` : state.ended ? 'Game complete' : 'Tap a jersey to start their shift'}</p></div></div>${active ? '<button class="text-button" id="leave-button">End shift</button>' : ''}</div>
-        <div class="tallies">${METRICS.map((key, i) => `<button class="tally ${['for', 'against', 'entry', 'exit'][i]}" data-stat="${key}" ${live ? '' : 'disabled'} aria-label="Add ${LABELS[key].toLowerCase()} for ${selected ? `player ${selected}` : 'selected player'}"><span class="tally-label">${['Shots for', 'Shots against', 'Zone entries', 'Zone exits'][i]}</span><span class="tally-bottom"><span class="tally-count">${tally[key]}</span><span class="plus" aria-hidden="true">+</span></span></button>`).join('')}</div><div class="tally-note"><span>Counts for this shift</span><span>One tap = +1</span></div>
+      <section class="card"><div class="section-heading"><h2>Your lineup</h2><div class="lineup-tools"><span class="hint">${activeCount} / ${MAX_ON_ICE} on ice</span>${activeCount === MAX_ON_ICE && !state.ended ? '<button class="text-button" id="pair-button">Change pair</button>' : ''}</div></div><div class="roster">${game.roster.map(n => `<button class="jersey ${state.active[n] ? 'on' : ''} ${selected === n ? 'selected' : ''}" data-player="${n}" aria-pressed="${selected === n}" aria-label="Player ${n}, ${state.active[n] ? 'on ice, select to manage shift' : 'on bench, start shift'}" ${state.ended ? 'disabled' : ''}><span class="jersey-number">${n}</span><span class="jersey-status">${state.active[n] ? 'On ice' : 'Bench'}</span></button>`).join('')}</div>${lineupWarning ? `<p class="lineup-warning" role="status">${icons.info}${lineupWarning}</p>` : '<p class="roster-hint">' + icons.info + ' Tap a bench jersey to change the pair.</p>'}</section>
+      <section class="card tally-card"><div class="section-heading"><div class="player-context"><div><h2>On-ice tallies</h2><p>${live ? activePlayers.map(n => `#${n}`).join(' + ') + (activeCount === 2 ? ' · +1 to both' : ' · +1 each tap') : state.ended ? 'Game complete' : 'Put players on the ice to record tallies'}</p></div></div>${active ? `<button class="text-button" id="leave-button">End #${selected} shift</button>` : ''}</div>
+        <div class="tallies">${METRICS.map((key, i) => `<button class="tally ${['for', 'against', 'entry', 'exit'][i]}" data-stat="${key}" ${live ? '' : 'disabled'} aria-label="Add ${LABELS[key].toLowerCase()} to every on-ice player"><span class="tally-label">${['Shots for', 'Shots against', 'Zone entries', 'Zone exits'][i]}</span><span class="tally-bottom"><span class="tally-player-counts">${activeCount ? activePlayers.map(n => `<span class="tally-player"><small>#${n}</small><span class="tally-count" data-tally-player="${n}">${state.active[n][key]}</span></span>`).join('') : '<span class="tally-count">0</span>'}</span><span class="plus" aria-hidden="true">+</span></span></button>`).join('')}</div><div class="tally-note"><span>Current shift totals</span><span>One tap = +1 each</span></div>
       </section>
       <section class="card"><div class="section-heading"><h2>Ice strength</h2><span class="hint">Stays until changed</span></div><div class="strength-buttons">${STRENGTHS.map(s => `<button class="strength-button ${s === state.strength ? 'chosen' : ''}" data-strength="${s}" aria-pressed="${s === state.strength}" ${state.ended ? 'disabled' : ''}>${s}</button>`).join('')}</div><div class="strength-summary">${STRENGTHS.filter(s => state.strengthTotals[s] || s === state.strength).map(s => `<span class="strength-total">${s}<strong>${clock(state.strengthTotals[s])}</strong></span>`).join('')}</div><p class="hint" style="margin-top:11px;font-size:.75rem">Game totals through the last entered clock.</p></section>
     </div><aside class="side-column">
@@ -119,10 +119,11 @@ function render() {
   document.querySelectorAll('[data-player]').forEach(button => button.onclick = () => {
     const n = button.dataset.player;
     if (state.active[n]) { selected = n; render(); }
+    else if (activeCount === MAX_ON_ICE) pairDialog(n);
     else shiftDialog(n);
   });
   document.querySelectorAll('[data-stat]').forEach(button => button.onclick = () => {
-    try { commit({ type: 'stat', player: selected, metric: button.dataset.stat }); }
+    try { commit({ type: 'stat', metric: button.dataset.stat }); }
     catch (error) { showToast(error.message); }
   });
   document.querySelectorAll('[data-strength]').forEach(button => button.onclick = () => {
@@ -132,6 +133,7 @@ function render() {
   const updateClock = () => clockDialog({ title: 'Update game clock', copy: 'Enter the time showing on the rink clock. This updates shift and strength durations.', label: 'Save time', action: { type: 'clock' } });
   $('#clock-button').onclick = updateClock; $('#clock-update').onclick = updateClock;
   $('#period-button').onclick = periodDialog;
+  if ($('#pair-button')) $('#pair-button').onclick = () => pairDialog();
   if ($('#leave-button')) $('#leave-button').onclick = () => clockDialog({ title: `End #${selected}’s shift`, copy: 'Record this player leaving without a tracked replacement.', label: 'End shift', action: { type: 'leave', player: selected } });
   $('#undo-button').onclick = performUndo;
   $('#export-button').onclick = exportTotals;
@@ -155,13 +157,20 @@ function clockDialog({ title, copy, label, action, extra = '', beforeSave, defau
     try {
       const mm = $('#clock-mm').value, ss = $('#clock-ss').value;
       if (!/^\d{1,2}$/.test(mm) || !/^\d{1,2}$/.test(ss) || Number(ss) > 59) throw Error('Use whole minutes and seconds from 00 to 59.');
-      commit({ ...action, ...(beforeSave ? beforeSave() : {}), remaining: Number(mm) * 60 + Number(ss) }, action.inPlayer);
+      const change = { ...action, ...(beforeSave ? beforeSave() : {}), remaining: Number(mm) * 60 + Number(ss) };
+      commit(change, change.inPlayer ?? change.inPlayers?.[0]);
       modal.close();
-      showToast(action.type === 'substitution' ? `#${action.inPlayer} is on the ice.` : 'Saved.');
+      showToast(action.type === 'substitution' ? `#${action.inPlayer} is on the ice.` : action.type === 'pair_change' ? 'Both players changed.' : 'Saved.');
     } catch (error) { $('#clock-error').textContent = error.message; }
   };
 }
 function shiftDialog(player) {
+  if (!player) {
+    const state = derive(current());
+    openModal('Change one player', `<p class="modal-copy">Choose the incoming player, then choose who they replace.</p><div class="choice-list">${current().roster.filter(n => !state.active[n]).map(n => `<button class="choice" data-single-incoming="${n}">#${n}</button>`).join('')}</div>`);
+    for (const button of modal.querySelectorAll('[data-single-incoming]')) button.onclick = () => shiftDialog(button.dataset.singleIncoming);
+    return;
+  }
   const state = derive(current()), players = Object.keys(state.active);
   let replacing = players.length < MAX_ON_ICE ? '' : state.active[selected] ? selected : players[0];
   const choices = players.length < MAX_ON_ICE ? [...players, ''] : players;
@@ -171,6 +180,41 @@ function shiftDialog(player) {
     replacing = button.dataset.replace;
     modal.querySelectorAll('[data-replace]').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
   });
+  if (players.length === MAX_ON_ICE) {
+    const bothButton = document.createElement('button');
+    bothButton.type = 'button'; bothButton.className = 'text-button'; bothButton.id = 'change-both-instead'; bothButton.textContent = 'Change both players instead';
+    bothButton.onclick = () => pairDialog(player);
+    $('#clock-form').prepend(bothButton);
+  }
+}
+function pairDialog(firstPlayer) {
+  const game = current(), state = derive(game), outgoing = Object.keys(state.active);
+  const bench = game.roster.filter(n => !state.active[n]);
+  const incoming = firstPlayer && bench.includes(firstPlayer) ? [firstPlayer] : [];
+  const extra = `<p class="field-label">Coming off: ${outgoing.map(n => `#${n}`).join(' + ')}</p><p class="hint" style="margin-top:10px">Choose two incoming players.</p><div class="choice-list">${bench.map(n => `<button class="choice" type="button" data-incoming="${n}" aria-pressed="${incoming.includes(n)}">#${n}</button>`).join('')}</div><p class="hint" id="pair-count" role="status">${incoming.length} / 2 chosen</p>`;
+  clockDialog({ title: 'Change both players', copy: 'End both current shifts and start the new pair at one game time.', label: 'Change pair', action: { type: 'pair_change' }, extra, beforeSave: () => {
+    if (incoming.length !== MAX_ON_ICE) throw Error('Choose two incoming players.');
+    return { inPlayers: [...incoming] };
+  } });
+  const updateChoices = () => {
+    for (const button of modal.querySelectorAll('[data-incoming]')) {
+      const chosen = incoming.includes(button.dataset.incoming);
+      button.setAttribute('aria-pressed', String(chosen));
+      button.disabled = incoming.length === MAX_ON_ICE && !chosen;
+    }
+    $('#pair-count').textContent = `${incoming.length} / 2 chosen`;
+  };
+  for (const button of modal.querySelectorAll('[data-incoming]')) button.onclick = () => {
+    const n = button.dataset.incoming, index = incoming.indexOf(n);
+    if (index >= 0) incoming.splice(index, 1);
+    else if (incoming.length < MAX_ON_ICE) incoming.push(n);
+    updateChoices();
+  };
+  const singleButton = document.createElement('button');
+  singleButton.type = 'button'; singleButton.className = 'text-button'; singleButton.id = 'change-one-instead'; singleButton.textContent = 'Change one player instead';
+  singleButton.onclick = () => shiftDialog(incoming[0]);
+  $('#clock-form').prepend(singleButton);
+  updateChoices();
 }
 function periodDialog() {
   const state = derive(current());
@@ -197,7 +241,7 @@ function gamesDialog() {
   $('#new-game').onclick = () => { try { persist({ ...data, current: null }); selected = null; modal.close(); renderSetup(); } catch (error) { showToast(error.message); } };
 }
 function helpDialog() {
-  openModal('A little less looking down', `<ol class="help-list"><li><strong>Put a player on.</strong> Keep two players on the ice. Tap a jersey to fill an open spot or replace an on-ice player, then enter the rink clock time.</li><li><strong>Record tallies.</strong> Tap an on-ice jersey to select that player. Each stat button adds one to their current shift.</li><li><strong>Change strength.</strong> Tap PP, PK, or another scenario and enter the clock time. It stays selected until changed.</li><li><strong>Keep time your way.</strong> The clock is manual. Update it at changes or stoppages. Durations only advance when you enter a new time. Tallies use the last entered clock as a reference.</li><li><strong>Undo mistakes.</strong> Undo last reverses tallies, shifts, strength changes, period changes, and finishing a game. Repeat to step back further.</li><li><strong>Export and keep.</strong> Download game totals before clearing browser data. The CSV has one row per player across all shifts, including ice time in seconds at each recorded strength. All games stay on this phone in this browser.</li></ol><div class="install-hint"><p class="hint"><strong>On your Pixel:</strong> open this site in Chrome, then use its menu and choose <strong>Add to Home screen</strong>. Load it once online and wait for “Ready offline” before going to the rink.</p><p class="connection-note" id="offline-status">${offlineReady ? 'Ready offline on this device.' : 'Preparing offline access…'}</p></div>${storageProblem ? '<button class="button outline" id="raw-backup" style="margin-top:18px">Download saved-data backup</button>' : ''}`);
+  openModal('A little less looking down', `<ol class="help-list"><li><strong>Put a player on.</strong> Keep two players on the ice. Tap a bench jersey to change the pair, choose the second incoming player, and enter the rink clock time once. Choose Change one player instead for a single substitution. Open spots can be filled individually.</li><li><strong>Record tallies.</strong> Each stat button adds one to every player currently on the ice. Undo reverses the entire tap.</li><li><strong>Change strength.</strong> Tap PP, PK, or another scenario and enter the clock time. It stays selected until changed.</li><li><strong>Keep time your way.</strong> The clock is manual. Update it at changes or stoppages. Durations only advance when you enter a new time. Tallies use the last entered clock as a reference.</li><li><strong>Undo mistakes.</strong> Undo last reverses tallies, shifts, strength changes, period changes, and finishing a game. Repeat to step back further.</li><li><strong>Export and keep.</strong> Download game totals before clearing browser data. The CSV has one row per player across all shifts, including ice time in seconds at each recorded strength. All games stay on this phone in this browser.</li></ol><div class="install-hint"><p class="hint"><strong>On your Pixel:</strong> open this site in Chrome, then use its menu and choose <strong>Add to Home screen</strong>. Load it once online and wait for “Ready offline” before going to the rink.</p><p class="connection-note" id="offline-status">${offlineReady ? 'Ready offline on this device.' : 'Preparing offline access…'}</p></div>${storageProblem ? '<button class="button outline" id="raw-backup" style="margin-top:18px">Download saved-data backup</button>' : ''}`);
   if ($('#raw-backup')) $('#raw-backup').onclick = () => download(localStorage.getItem(KEY) ?? '', 'rinkside-recovery.json', 'application/json');
 }
 $('#games-button').onclick = gamesDialog;

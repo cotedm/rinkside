@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, derive, record, undo, exportRows, csv } from './docs/model.mjs';
+import { newGame, derive, record, undo, exportRows, csv, METRICS, describe } from './docs/model.mjs';
 const game = () => newGame('Hawks, "home"', '2026-11-30', ['7', '12', '19', '24', '44', '91']);
 const on = (g, player, remaining, outPlayer = null) => record(g, { type: 'substitution', inPlayer: player, remaining, outPlayer });
 test('replacement uses a single time to close and open shifts; tallies stay with player', () => {
@@ -73,11 +73,12 @@ test('finishing closes active shifts; undo reopens the game and its shifts', () 
   assert.throws(() => record(ended, { type: 'clock', remaining: 0 }), /ended/);
   assert.deepEqual(derive(undo(ended)), derive(before));
 });
-test('invalid countdown, roster, and bench tallies are rejected', () => {
+test('invalid countdown, roster, empty-lineup tallies, and metrics are rejected', () => {
   const g = on(game(), '7', 800);
   assert.throws(() => record(g, { type: 'clock', remaining: 801 }), /counts down/);
   for (const remaining of [-1, 901, 1.2, NaN]) assert.throws(() => record(g, { type: 'clock', remaining }));
-  assert.throws(() => record(g, { type: 'stat', player: '12', metric: 'shots_for' }));
+  assert.throws(() => record(game(), { type: 'stat', metric: 'shots_for' }));
+  assert.throws(() => record(g, { type: 'stat', metric: 'unknown' }));
   assert.throws(() => on(g, '7', 799));
   assert.throws(() => on(g, '12', 799, '19'));
   assert.throws(() => newGame('', '', ['1', '01', '2', '3', '4', '5']));
@@ -98,7 +99,7 @@ test('saved tally events keep their manual clock references and recording timest
   assert.equal(last.remaining, 800);
   assert.equal(last.clock_source, 'last_entered_clock');
   assert.match(last.recorded_at, /^\d{4}-/);
-  assert.equal(last.shift_id, derive(g).shifts[0].id);
+  assert.equal(last.shift_ids['7'], derive(g).shifts[0].id);
 });
 test('two-player limit rejects a third player while allowing replacements and refilling open spots', () => {
   let g = on(on(game(), '7', 900), '12', 900);
@@ -181,4 +182,104 @@ test('undo restores per-strength totals after a replacement or strength change',
 test('CSV quotes titles, supports Unicode and protects spreadsheet formula strings', () => {
   const result = csv([['Hawks, "home"', '=2+2', 'Équipe', 0, null]]);
   assert.equal(result, '\uFEFF"Hawks, ""home""","\'=2+2","Équipe","0",""\r\n');
+});
+test('every shot and zone tally credits both active players with a single undoable event', () => {
+  const before = on(on(game(), '7', 900), '12', 900);
+  for (const metric of METRICS) {
+    const g = record(before, { type: 'stat', metric });
+    const s = derive(g), event = g.events.at(-1);
+    assert.equal(g.events.length, before.events.length + 1);
+    assert.deepEqual(event.players, ['7', '12']);
+    for (const n of ['7', '12']) {
+      assert.equal(s.totals[n][metric], 1);
+      assert.equal(s.active[n][metric], 1);
+      assert.equal(event.shift_ids[n], s.active[n].id);
+    }
+    assert.equal(s.totals['19'][metric], 0);
+    assert.deepEqual(derive(undo(g)), derive(before));
+    assert.match(describe(event), /#7 \+ #12/);
+  }
+});
+test('shared tallies apply only to players actually on the ice at the time of the tap', () => {
+  let g = on(on(game(), '7', 900), '12', 900);
+  g = record(g, { type: 'stat', metric: 'shots_for' });
+  g = on(g, '19', 850, '7');
+  g = record(g, { type: 'stat', metric: 'shots_for' });
+  const s = derive(g);
+  assert.equal(s.totals['7'].shots_for, 1);
+  assert.equal(s.totals['12'].shots_for, 2);
+  assert.equal(s.totals['19'].shots_for, 1);
+  assert.equal(s.active['12'].shots_for, 2);
+  assert.equal(s.active['19'].shots_for, 1);
+});
+test('a tally with one player on ice credits only that player', () => {
+  const g = record(on(game(), '7', 900), { type: 'stat', metric: 'zone_exits' });
+  assert.deepEqual(g.events.at(-1).players, ['7']);
+  assert.equal(derive(g).totals['7'].zone_exits, 1);
+  assert.equal(derive(g).totals['12'].zone_exits, 0);
+});
+test('earlier single-player tally events retain their original counts', () => {
+  const old = on(on(game(), '7', 900), '12', 900);
+  old.events.push({ id: 'old-stat', type: 'stat', period: 1, remaining: 900, player: '7', metric: 'shots_for', strength: '5on5', shift_id: derive(old).active['7'].id, recorded_at: '2026-11-30T20:00:00Z' });
+  assert.equal(derive(old).totals['7'].shots_for, 1);
+  assert.equal(derive(old).totals['12'].shots_for, 0);
+  const g = record(old, { type: 'stat', metric: 'shots_for' });
+  assert.equal(derive(g).totals['7'].shots_for, 2);
+  assert.equal(derive(g).totals['12'].shots_for, 1);
+  assert.deepEqual(derive(undo(g)), derive(old));
+  assert.equal(describe(old.events.at(-1)), 'Shot for · #7');
+});
+test('pair change closes both shifts and opens two new ones at one timestamp', () => {
+  let g = on(on(game(), '7', 900), '12', 900);
+  g = record(g, { type: 'strength', strength: 'PP', remaining: 840 });
+  const before = g;
+  g = record(g, { type: 'pair_change', inPlayers: ['19', '24'], remaining: 780 });
+  assert.equal(g.events.length, before.events.length + 1);
+  const atChange = derive(g);
+  assert.deepEqual(Object.keys(atChange.active), ['19', '24']);
+  assert.notEqual(atChange.active['19'].id, atChange.active['24'].id);
+  for (const n of ['7', '12']) {
+    assert.equal(atChange.totals[n].ice_seconds, 120);
+    assert.equal(atChange.totals[n].ice_by_strength['5on5'], 60);
+    assert.equal(atChange.totals[n].ice_by_strength.PP, 60);
+  }
+  for (const n of ['19', '24']) assert.equal(atChange.active[n].start_remaining, 780);
+  assert.deepEqual(derive(undo(g)), derive(before));
+  g = record(g, { type: 'clock', remaining: 720 });
+  g = record(g, { type: 'stat', metric: 'zone_entries' });
+  const s = derive(g);
+  for (const n of ['19', '24']) {
+    assert.equal(s.totals[n].ice_seconds, 60);
+    assert.equal(s.totals[n].ice_by_strength.PP, 60);
+    assert.equal(s.totals[n].zone_entries, 1);
+  }
+  for (const n of ['7', '12']) assert.equal(s.totals[n].zone_entries, 0);
+  const rows = exportRows(g), headers = rows[0];
+  assert.equal(rows[3][headers.indexOf('zone_entries')], 1);
+  assert.equal(rows[4][headers.indexOf('ice_seconds_PP')], 60);
+});
+test('pair change rejects incomplete, duplicate, active, unknown, and backdated incoming players', () => {
+  const g = on(on(game(), '7', 850), '12', 850);
+  for (const inPlayers of [undefined, [], ['19'], ['19', '19'], ['7', '19'], ['19', '99'], ['19', '24', '44']]) {
+    assert.throws(() => record(g, { type: 'pair_change', inPlayers, remaining: 800 }));
+  }
+  assert.throws(() => record(on(game(), '7', 850), { type: 'pair_change', inPlayers: ['19', '24'], remaining: 800 }));
+  assert.throws(() => record(g, { type: 'pair_change', inPlayers: ['19', '24'], remaining: 860 }), /counts down/);
+});
+test('pair and tally events capture their own recipients and ignore caller-supplied snapshots', () => {
+  const before = on(on(game(), '7', 900), '12', 900), incoming = ['19', '24'];
+  const g = record(before, { type: 'pair_change', inPlayers: incoming, outPlayers: ['44', '91'], remaining: 840 });
+  incoming[0] = '44';
+  assert.deepEqual(g.events.at(-1).inPlayers, ['19', '24']);
+  assert.deepEqual(g.events.at(-1).outPlayers, ['7', '12']);
+  const tally = record(g, { type: 'stat', player: '7', players: ['7', '12'], metric: 'shots_against' });
+  assert.deepEqual(tally.events.at(-1).players, ['19', '24']);
+  assert.equal(tally.events.at(-1).player, undefined);
+});
+test('one undo restores the outgoing pair with their existing shift tallies', () => {
+  const before = record(on(on(game(), '7', 900), '12', 900), { type: 'stat', metric: 'shots_for' });
+  const changed = record(before, { type: 'pair_change', inPlayers: ['19', '24'], remaining: 840 });
+  const tallied = record(changed, { type: 'stat', metric: 'shots_against' });
+  assert.deepEqual(derive(undo(tallied)), derive(changed));
+  assert.deepEqual(derive(undo(undo(tallied))), derive(before));
 });

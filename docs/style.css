@@ -9,3 +9,7 @@
 .lineup-warning{display:flex;align-items:center;gap:7px;margin-top:10px;padding:9px 10px;border-radius:9px;background:#fff5df;color:#7d520a;font-size:.875rem;line-height:1.4}.lineup-warning svg{width:17px;height:17px;flex-shrink:0}.side-column{min-width:0}.stats-scroll{overflow-x:auto;max-width:100%;overscroll-behavior-x:contain}.stats-scroll .stats-table{border-collapse:separate;border-spacing:0}.stats-scroll th,.stats-scroll td{min-width:45px;padding-left:8px;padding-right:8px;white-space:nowrap}.stats-scroll th:nth-child(n+6),.stats-scroll td:nth-child(n+6){min-width:75px}.stats-scroll th:first-child,.stats-scroll td:first-child{position:sticky;left:0;background:white;z-index:1;min-width:56px}.stats-scroll .selected-row td:first-child{background:#f0f7f3}.strength-column-label{display:block;font-size:.75rem;font-weight:400;margin-top:4px}
 
 .card,.main-column,.side-column{min-width:0}.side-column{grid-template-columns:minmax(0,1fr)}.stats-scroll{width:100%}
+
+.lineup-tools{display:flex;align-items:center;gap:12px}.lineup-tools .text-button{white-space:nowrap}.tally-player-counts{display:flex;align-items:center;gap:17px}.tally-player{display:flex;flex-direction:column;gap:3px}.tally-player small{font-size:.75rem;color:#526d79;font-weight:650}.tally-player .tally-count{font-size:1.6rem}.tally-bottom{gap:6px}.tally-bottom .plus{flex-shrink:0}#change-both-instead{margin-bottom:12px}.tally-card .section-heading{gap:8px}.tally-card .text-button{white-space:nowrap}
+
+#change-one-instead{margin-bottom:12px}
