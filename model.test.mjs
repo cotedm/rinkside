@@ -62,7 +62,7 @@ test('period changes close shifts at zero, reset lineup and preserve strength', 
   assert.deepEqual(derive(undo(g)), derive(before));
   g = record(g, { type: 'clock', remaining: 870 });
   s = derive(g); assert.equal(s.strengthTotals.PK, 90);
-  assert.equal(exportRows(g, 'strength').length, 4);
+  assert.equal(s.segments.length, 3);
 });
 test('finishing closes active shifts; undo reopens the game and its shifts', () => {
   const before = on(game(), '7', 50);
@@ -82,22 +82,101 @@ test('invalid countdown, roster, and bench tallies are rejected', () => {
   assert.throws(() => on(g, '12', 799, '19'));
   assert.throws(() => newGame('', '', ['1', '01', '2', '3', '4', '5']));
 });
-test('exports include all six players and explicitly mark open interval durations', () => {
+test('totals export includes all six players through the last entered clock', () => {
   let g = on(game(), '7', 850);
   g = record(g, { type: 'clock', remaining: 800 });
-  assert.equal(exportRows(g, 'players').length, 7);
-  const shifts = exportRows(g, 'shifts');
-  assert.equal(shifts[1][shifts[0].indexOf('duration_seconds')], 50);
-  assert.equal(shifts[1][shifts[0].indexOf('status')], 'in_progress_through_last_clock');
+  const rows = exportRows(g), headers = rows[0];
+  assert.equal(rows.length, 7);
+  assert.equal(rows[1][headers.indexOf('ice_seconds')], 50);
+  assert.equal(rows[1][headers.indexOf('ice_seconds_5on5')], 50);
+  assert.equal(rows[1][headers.indexOf('through_clock')], '13:20');
   assert.equal(derive(g).ended, false);
 });
-test('event log separates manual clock references from actual recording timestamps', () => {
+test('saved tally events keep their manual clock references and recording timestamps', () => {
   const g = record(on(game(), '7', 800), { type: 'stat', metric: 'zone_exits', player: '7' });
-  const rows = exportRows(g, 'events'), headers = rows[0], last = rows.at(-1);
-  assert.equal(last[headers.indexOf('clock_reference')], '13:20');
-  assert.equal(last[headers.indexOf('clock_source')], 'last_entered_clock');
-  assert.match(last[headers.indexOf('recorded_at')], /^\d{4}-/);
-  assert.equal(last[headers.indexOf('shift_id')], derive(g).shifts[0].id);
+  const last = g.events.at(-1);
+  assert.equal(last.remaining, 800);
+  assert.equal(last.clock_source, 'last_entered_clock');
+  assert.match(last.recorded_at, /^\d{4}-/);
+  assert.equal(last.shift_id, derive(g).shifts[0].id);
+});
+test('two-player limit rejects a third player while allowing replacements and refilling open spots', () => {
+  let g = on(on(game(), '7', 900), '12', 900);
+  assert.throws(() => on(g, '19', 850), /Only two/);
+  g = on(g, '19', 850, '7');
+  assert.deepEqual(Object.keys(derive(g).active).sort(), ['12', '19']);
+  g = record(g, { type: 'leave', player: '19', remaining: 800 });
+  g = on(g, '24', 800);
+  assert.equal(Object.keys(derive(g).active).length, 2);
+  assert.throws(() => on(g, '44', 800), /Only two/);
+});
+test('older saved games with three active players remain readable and can be corrected', () => {
+  let g = on(on(game(), '7', 900), '12', 900);
+  g.events.push({ ...g.events.at(-1), id: 'legacy-third-player', inPlayer: '19' });
+  assert.equal(Object.keys(derive(g).active).length, 3);
+  assert.throws(() => on(g, '24', 850, '7'), /Only two/);
+  g = record(g, { type: 'leave', player: '19', remaining: 850 });
+  assert.equal(Object.keys(derive(g).active).length, 2);
+  assert.equal(Object.keys(derive(on(g, '24', 850, '7')).active).length, 2);
+});
+test('player strength ice time aggregates overlapping intervals across every shift', () => {
+  let g = on(on(game(), '7', 900), '12', 900);
+  g = record(g, { type: 'strength', strength: 'PP', remaining: 840 });
+  g = on(g, '19', 810, '7');
+  g = record(g, { type: 'strength', strength: 'PK', remaining: 780 });
+  g = on(g, '7', 750, '19');
+  g = record(g, { type: 'end', remaining: 720 });
+  const s = derive(g);
+  assert.deepEqual(s.recordedStrengths, ['5on5', 'PP', 'PK']);
+  for (const [n, total, even, pp, pk] of [['7', 120, 60, 30, 30], ['12', 180, 60, 60, 60], ['19', 60, 0, 30, 30], ['44', 0, 0, 0, 0]]) {
+    assert.equal(s.totals[n].ice_seconds, total);
+    assert.equal(s.totals[n].ice_by_strength['5on5'], even);
+    assert.equal(s.totals[n].ice_by_strength.PP, pp);
+    assert.equal(s.totals[n].ice_by_strength.PK, pk);
+    assert.equal(Object.values(s.totals[n].ice_by_strength).reduce((a, b) => a + b, 0), total);
+  }
+  const rows = exportRows(g), headers = rows[0];
+  assert.equal(rows.length, 7);
+  assert.equal(rows[1][headers.indexOf('shifts')], 2);
+  assert.equal(rows[1][headers.indexOf('ice_seconds_PP')], 30);
+  assert.equal(rows[2][headers.indexOf('ice_seconds_PK')], 60);
+  assert.ok(!headers.includes('ice_seconds_5on3'));
+  assert.ok(rows.every(row => row.length === headers.length));
+});
+test('strength time excludes time spent on the bench and stops at the entered clock', () => {
+  let g = record(game(), { type: 'strength', strength: 'PP', remaining: 800 });
+  g = on(g, '7', 750);
+  g = record(g, { type: 'clock', remaining: 700 });
+  assert.equal(derive(g).totals['7'].ice_by_strength.PP, 50);
+  assert.equal(derive(g).totals['7'].ice_by_strength['5on5'], 0);
+});
+test('recorded strengths appear immediately and disappear when their only change is undone', () => {
+  const initial = on(game(), '7', 900);
+  const pp = record(initial, { type: 'strength', strength: 'PP', remaining: 900 });
+  assert.deepEqual(derive(pp).recordedStrengths, ['5on5', 'PP']);
+  assert.ok(exportRows(pp)[0].includes('ice_seconds_PP'));
+  assert.ok(!exportRows(pp)[0].includes('ice_seconds_PK'));
+  assert.deepEqual(derive(undo(pp)).recordedStrengths, ['5on5']);
+  assert.ok(!exportRows(undo(pp))[0].includes('ice_seconds_PP'));
+});
+test('player strength totals span periods without counting a shift through intermission', () => {
+  let g = on(game(), '7', 120);
+  g = record(g, { type: 'strength', strength: 'PP', remaining: 60 });
+  g = record(g, { type: 'period' });
+  g = on(g, '7', 870);
+  g = record(g, { type: 'clock', remaining: 810 });
+  const s = derive(g);
+  assert.equal(s.totals['7'].ice_seconds, 180);
+  assert.equal(s.totals['7'].ice_by_strength['5on5'], 60);
+  assert.equal(s.totals['7'].ice_by_strength.PP, 120);
+  assert.equal(s.totals['7'].shifts, 2);
+});
+test('undo restores per-strength totals after a replacement or strength change', () => {
+  let g = on(game(), '7', 900);
+  g = record(g, { type: 'strength', strength: 'PP', remaining: 840 });
+  g = record(g, { type: 'clock', remaining: 800 });
+  assert.deepEqual(derive(undo(on(g, '12', 780, '7'))), derive(g));
+  assert.deepEqual(derive(undo(record(g, { type: 'strength', strength: 'PK', remaining: 750 }))), derive(g));
 });
 test('CSV quotes titles, supports Unicode and protects spreadsheet formula strings', () => {
   const result = csv([['Hawks, "home"', '=2+2', 'Équipe', 0, null]]);

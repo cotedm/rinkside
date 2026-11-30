@@ -4,9 +4,9 @@ A phone-friendly hockey tracker for six players. Record shifts, tally shots and 
 
 ## Use
 
-Enter six jersey numbers to start a game. Tap a bench player, choose who they replace (or Nobody), and enter the countdown clock time. Tap an on-ice player to select them for tallies.
+Enter six jersey numbers to start a game. Track up to two players on the ice at a time. The lineup warns whenever fewer than two are on the ice during a game. Tap a bench player to fill an open spot, or choose who they replace when both spots are full, and enter the countdown clock time. Tap an on-ice player to select them for tallies.
 
-Periods last 15 minutes. The game clock is entered manually. Shift and strength durations advance through the most recently entered game time. A strength selection persists until changed. Tallies use the last entered game clock as a reference and have a separate recording timestamp in the event export.
+Periods last 15 minutes. The game clock is entered manually. Shift and strength durations advance through the most recently entered game time. A strength selection persists until changed. Player ice time is split at strength changes and totaled across all shifts. Tallies use the last entered game clock as a reference; saved tally events also retain a separate recording timestamp.
 
 Games stay in the current browser on the current device. No account, backend, analytics, or external runtime services are required. Export your CSVs before clearing browser data. Open the app online once, then open Help and wait for the offline-ready status before using it offline. On Android, Chrome's Add to Home screen option makes it easy to reopen at the rink.
 
@@ -35,11 +35,10 @@ Open `http://localhost:43188/docs/`. HTTPS or localhost is required for service 
 
 When shipping changes to app shell files, increment the service worker cache version in `docs/sw.js`.
 
-## CSV exports
+## CSV export
 
-- **Player totals:** all six players, tallies, number of shifts, and recorded ice time.
-- **Shift details:** start/end clocks, duration in seconds, and tallies per shift.
-- **Strength intervals:** strength, period, start/end clocks, and duration in seconds.
-- **Full event log:** each recording action, game clock reference, and recording timestamp.
+**Export CSV** downloads one file immediately, with one row per player for all shifts combined. It contains tallies, number of shifts, total ice time, and a column such as `ice_seconds_PP` for each strength recorded in that game. Strength columns use numeric seconds for analysis in Google Sheets. Strengths that have never been recorded are omitted. The default 5on5 is recorded when the game starts; other strengths appear as soon as selected, even before time advances.
 
-Exporting never ends or erases a game. Open shifts and strength intervals are marked as in progress and measured through the most recently entered clock. Undo reverses the most recent recording action, including substitutions, strength changes, period changes, and finishing a game.
+The on-screen Game totals table shows the same per-player strength times as `MM:SS`. Swipe the table horizontally to see additional strength columns.
+
+Exporting never ends or erases a game. In-progress totals are measured through the most recently entered clock, which is included in the CSV. Undo reverses the most recent recording action, including substitutions, strength changes, period changes, and finishing a game. It also recalculates strength totals and removes a strength column if its only recorded appearance is undone. Existing saved games remain readable.

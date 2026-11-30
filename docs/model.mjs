@@ -1,4 +1,5 @@
 export const PERIOD_SECONDS = 900;
+export const MAX_ON_ICE = 2;
 export const STRENGTHS = ['5on5', 'PP', 'PK', '5on3', '4on4', '4on3', '3on3'];
 export const METRICS = ['shots_for', 'shots_against', 'zone_entries', 'zone_exits'];
 export const LABELS = { shots_for: 'Shot for', shots_against: 'Shot against', zone_entries: 'Zone entry', zone_exits: 'Zone exit' };
@@ -12,7 +13,7 @@ export function newGame(name, date, roster) {
   return { version: 1, id: id(), name: name.trim() || 'Hockey game', date, roster, events: [{ id: id(), type: 'start', period: 1, remaining: 900, recorded_at: new Date().toISOString() }] };
 }
 export function derive(game) {
-  const state = { period: 1, remaining: 900, strength: '5on5', ended: false, active: {}, shifts: [], segments: [], totals: Object.fromEntries(game.roster.map(n => [n, { ...emptyStats(), shifts: 0, ice_seconds: 0 }])), strengthTotals: Object.fromEntries(STRENGTHS.map(s => [s, 0])) };
+  const state = { period: 1, remaining: 900, strength: '5on5', ended: false, active: {}, shifts: [], segments: [], totals: Object.fromEntries(game.roster.map(n => [n, { ...emptyStats(), shifts: 0, ice_seconds: 0, ice_by_strength: Object.fromEntries(STRENGTHS.map(s => [s, 0])) }])), strengthTotals: Object.fromEntries(STRENGTHS.map(s => [s, 0])) };
   let segment = { strength: '5on5', period: 1, start_remaining: 900, start_elapsed: 0, end_remaining: null, end_elapsed: null };
   const closeShift = (player, at, remaining, period) => {
     const shift = state.active[player];
@@ -57,8 +58,17 @@ export function derive(game) {
   }
   if (!state.ended) state.segments.push(segment);
   const now = elapsed(state.period, state.remaining);
-  for (const shift of state.shifts) state.totals[shift.player].ice_seconds += (shift.end_elapsed ?? now) - shift.start_elapsed;
+  for (const shift of state.shifts) {
+    const end = shift.end_elapsed ?? now;
+    const total = state.totals[shift.player];
+    total.ice_seconds += end - shift.start_elapsed;
+    for (const segment of state.segments) {
+      const overlap = Math.max(0, Math.min(end, segment.end_elapsed ?? now) - Math.max(shift.start_elapsed, segment.start_elapsed));
+      total.ice_by_strength[segment.strength] += overlap;
+    }
+  }
   for (const item of state.segments) state.strengthTotals[item.strength] += (item.end_elapsed ?? now) - item.start_elapsed;
+  state.recordedStrengths = STRENGTHS.filter(strength => state.segments.some(segment => segment.strength === strength));
   return state;
 }
 export function record(game, action) {
@@ -70,6 +80,7 @@ export function record(game, action) {
   if (action.type === 'substitution') {
     if (!game.roster.includes(action.inPlayer) || state.active[action.inPlayer]) throw Error('Choose a player who is on the bench.');
     if (action.outPlayer && !state.active[action.outPlayer]) throw Error('The player being replaced must be on the ice.');
+    if (Object.keys(state.active).length + (action.outPlayer ? 0 : 1) > MAX_ON_ICE) throw Error('Only two players can be on the ice. Replace an on-ice player, or end a shift first.');
   } else if (action.type === 'leave') {
     if (!state.active[action.player]) throw Error('That player is already on the bench.');
   } else if (action.type === 'stat') {
@@ -106,13 +117,9 @@ export function csv(rows) {
     return `"${text.replaceAll('"', '""')}"`;
   }).join(',')).join('\r\n') + '\r\n';
 }
-export function exportRows(game, kind) {
-  const state = derive(game), now = elapsed(state.period, state.remaining);
+export function exportRows(game) {
+  const state = derive(game);
   const common = [game.id, game.name, game.date];
   const headers = ['game_id', 'game', 'date'];
-  if (kind === 'players') return [[...headers, 'jersey', 'shifts', 'ice_seconds', 'ice_time', ...METRICS, 'through_period', 'through_clock', 'game_ended'], ...game.roster.map(n => [...common, n, state.totals[n].shifts, state.totals[n].ice_seconds, clock(state.totals[n].ice_seconds), ...METRICS.map(k => state.totals[n][k]), state.period, clock(state.remaining), state.ended])];
-  if (kind === 'shifts') return [[...headers, 'shift_id', 'jersey', 'start_period', 'start_clock', 'end_period', 'end_clock', 'duration_seconds', 'status', ...METRICS], ...state.shifts.map(s => [...common, s.id, s.player, s.period, clock(s.start_remaining), s.end_period ?? state.period, clock(s.end_remaining ?? state.remaining), (s.end_elapsed ?? now) - s.start_elapsed, s.end_elapsed == null ? 'in_progress_through_last_clock' : 'complete', ...METRICS.map(k => s[k])])];
-  if (kind === 'strength') return [[...headers, 'strength', 'period', 'start_clock', 'end_clock', 'duration_seconds', 'status'], ...state.segments.map(s => [...common, s.strength, s.period, clock(s.start_remaining), clock(s.end_remaining ?? state.remaining), (s.end_elapsed ?? now) - s.start_elapsed, s.end_elapsed == null ? 'in_progress_through_last_clock' : 'complete'])];
-  if (kind === 'events') return [[...headers, 'event_id', 'event', 'period', 'clock_reference', 'clock_source', 'jersey', 'player_off', 'metric', 'strength', 'shift_id', 'recorded_at'], ...game.events.map(e => [...common, e.id, e.type, e.period, clock(e.remaining), e.type === 'stat' ? 'last_entered_clock' : 'entered_or_period_boundary', e.player ?? e.inPlayer ?? '', e.outPlayer ?? '', e.metric ?? '', e.strength ?? '', e.shift_id ?? '', e.recorded_at])];
-  throw Error('Unknown export.');
+  return [[...headers, 'jersey', 'shifts', 'ice_seconds', 'ice_time', ...METRICS, ...state.recordedStrengths.map(strength => `ice_seconds_${strength}`), 'through_period', 'through_clock', 'game_ended'], ...game.roster.map(n => [...common, n, state.totals[n].shifts, state.totals[n].ice_seconds, clock(state.totals[n].ice_seconds), ...METRICS.map(k => state.totals[n][k]), ...state.recordedStrengths.map(strength => state.totals[n].ice_by_strength[strength]), state.period, clock(state.remaining), state.ended])];
 }
