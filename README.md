@@ -1,12 +1,12 @@
 # Rinkside
 
-A phone-friendly hockey tracker for six players. Record shifts, tally shots and zone events, time special teams, undo recording actions, and export CSVs for Google Sheets.
+A phone-friendly hockey tracker for six players. Record shifts, tally goals, shots, and zone events, time special teams, undo recording actions, and export CSVs for Google Sheets.
 
 ## Use
 
 Enter six jersey numbers to start a game. Track up to two players on the ice at a time. The lineup warns whenever fewer than two are on the ice during a game. Tap a bench player to fill an open spot. When both spots are full, tapping a bench jersey opens a pair change with that incoming player already selected; choose the second player and enter the countdown clock time once. Tap an on-ice player to manage their individual shift.
 
-Every shot or zone tally tap adds one to both players currently on the ice. Each button displays the current-shift count for each player. If only one player is on the ice, only that player receives the tally and the lineup warning stays visible. A single Undo reverses the tap for every recipient.
+Every goal, shot, or zone tally tap adds one to both players currently on the ice. Each button displays the current-shift count for each player. If only one player is on the ice, only that player receives the tally and the lineup warning stays visible. A single Undo reverses the tap for every recipient. **Goals for** and **Goals against** also produce **+/-** in Game totals: goals for minus goals against, across all recorded strengths. Goals and shots have separate tally buttons.
 
 Use **Change pair** to select two bench players and enter one clock time. This ends both outgoing shifts and starts both incoming shifts together. Pair changes are the default. Select **Change one player instead** in the pair dialog when only one player is coming off. You can switch back with **Change both players instead**. One Undo reverses the entire pair change, restoring both outgoing players and their shift counts. Canceling the dialog records nothing.
 
@@ -41,7 +41,7 @@ When shipping changes to app shell files, increment the service worker cache ver
 
 ## CSV export
 
-**Export CSV** downloads one file immediately, with one row per player for all shifts combined. It contains tallies, number of shifts, total ice time, and a column such as `ice_seconds_PP` for each strength recorded in that game. Strength columns use numeric seconds for analysis in Google Sheets. Strengths that have never been recorded are omitted. The default 5on5 is recorded when the game starts; other strengths appear as soon as selected, even before time advances.
+**Export CSV** downloads one file immediately, with one row per player for all shifts combined. It contains goal/shot/zone tallies, `plus_minus` (goals for minus goals against), number of shifts, total ice time, and a column such as `ice_seconds_PP` for each strength recorded in that game. Strength columns use numeric seconds for analysis in Google Sheets. Strengths that have never been recorded are omitted. The default 5on5 is recorded when the game starts; other strengths appear as soon as selected, even before time advances.
 
 The on-screen Game totals table shows the same per-player strength times as `MM:SS`. Swipe the table horizontally to see additional strength columns.
 

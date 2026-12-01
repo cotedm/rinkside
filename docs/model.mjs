@@ -1,8 +1,8 @@
 export const PERIOD_SECONDS = 900;
 export const MAX_ON_ICE = 2;
 export const STRENGTHS = ['5on5', 'PP', 'PK', '5on3', '4on4', '4on3', '3on3'];
-export const METRICS = ['shots_for', 'shots_against', 'zone_entries', 'zone_exits'];
-export const LABELS = { shots_for: 'Shot for', shots_against: 'Shot against', zone_entries: 'Zone entry', zone_exits: 'Zone exit' };
+export const METRICS = ['goals_for', 'goals_against', 'shots_for', 'shots_against', 'zone_entries', 'zone_exits'];
+export const LABELS = { goals_for: 'Goal for', goals_against: 'Goal against', shots_for: 'Shot for', shots_against: 'Shot against', zone_entries: 'Zone entry', zone_exits: 'Zone exit' };
 const id = () => globalThis.crypto.randomUUID();
 export const clock = seconds => `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
 export const elapsed = (period, remaining) => (period - 1) * PERIOD_SECONDS + PERIOD_SECONDS - remaining;
@@ -78,6 +78,7 @@ export function derive(game) {
     }
   }
   for (const item of state.segments) state.strengthTotals[item.strength] += (item.end_elapsed ?? now) - item.start_elapsed;
+  for (const total of Object.values(state.totals)) total.plus_minus = total.goals_for - total.goals_against;
   state.recordedStrengths = STRENGTHS.filter(strength => state.segments.some(segment => segment.strength === strength));
   return state;
 }
@@ -135,7 +136,7 @@ export function describe(event) {
 export function csv(rows) {
   return '\uFEFF' + rows.map(row => row.map(value => {
     let text = value == null ? '' : String(value);
-    if (/^[\s]*[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    if (typeof value !== 'number' && /^[\s]*[=+\-@\t\r]/.test(text)) text = `'${text}`;
     return `"${text.replaceAll('"', '""')}"`;
   }).join(',')).join('\r\n') + '\r\n';
 }
@@ -143,5 +144,5 @@ export function exportRows(game) {
   const state = derive(game);
   const common = [game.id, game.name, game.date];
   const headers = ['game_id', 'game', 'date'];
-  return [[...headers, 'jersey', 'shifts', 'ice_seconds', 'ice_time', ...METRICS, ...state.recordedStrengths.map(strength => `ice_seconds_${strength}`), 'through_period', 'through_clock', 'game_ended'], ...game.roster.map(n => [...common, n, state.totals[n].shifts, state.totals[n].ice_seconds, clock(state.totals[n].ice_seconds), ...METRICS.map(k => state.totals[n][k]), ...state.recordedStrengths.map(strength => state.totals[n].ice_by_strength[strength]), state.period, clock(state.remaining), state.ended])];
+  return [[...headers, 'jersey', 'shifts', 'ice_seconds', 'ice_time', ...METRICS, 'plus_minus', ...state.recordedStrengths.map(strength => `ice_seconds_${strength}`), 'through_period', 'through_clock', 'game_ended'], ...game.roster.map(n => [...common, n, state.totals[n].shifts, state.totals[n].ice_seconds, clock(state.totals[n].ice_seconds), ...METRICS.map(k => state.totals[n][k]), state.totals[n].plus_minus, ...state.recordedStrengths.map(strength => state.totals[n].ice_by_strength[strength]), state.period, clock(state.remaining), state.ended])];
 }

@@ -183,7 +183,7 @@ test('CSV quotes titles, supports Unicode and protects spreadsheet formula strin
   const result = csv([['Hawks, "home"', '=2+2', 'Équipe', 0, null]]);
   assert.equal(result, '\uFEFF"Hawks, ""home""","\'=2+2","Équipe","0",""\r\n');
 });
-test('every shot and zone tally credits both active players with a single undoable event', () => {
+test('every goal, shot, and zone tally credits both active players with a single undoable event', () => {
   const before = on(on(game(), '7', 900), '12', 900);
   for (const metric of METRICS) {
     const g = record(before, { type: 'stat', metric });
@@ -282,4 +282,65 @@ test('one undo restores the outgoing pair with their existing shift tallies', ()
   const tallied = record(changed, { type: 'stat', metric: 'shots_against' });
   assert.deepEqual(derive(undo(tallied)), derive(changed));
   assert.deepEqual(derive(undo(undo(tallied))), derive(before));
+});
+test('goal tallies update both players and plus/minus tracks negative, tied, and positive totals', () => {
+  let g = on(on(game(), '7', 900), '12', 900);
+  const initial = g;
+  g = record(g, { type: 'stat', metric: 'goals_against' });
+  for (const n of ['7', '12']) {
+    assert.equal(derive(g).totals[n].goals_against, 1);
+    assert.equal(derive(g).totals[n].plus_minus, -1);
+  }
+  assert.deepEqual(derive(undo(g)), derive(initial));
+  g = record(g, { type: 'stat', metric: 'goals_for' });
+  for (const n of ['7', '12']) assert.equal(derive(g).totals[n].plus_minus, 0);
+  g = record(g, { type: 'stat', metric: 'goals_for' });
+  for (const n of ['7', '12']) {
+    const totals = derive(g).totals[n];
+    assert.equal(totals.goals_for, 2);
+    assert.equal(totals.plus_minus, 1);
+    assert.equal(totals.shots_for, 0);
+    assert.equal(totals.shots_against, 0);
+    assert.equal(derive(undo(g)).totals[n].plus_minus, 0);
+  }
+  assert.equal(derive(g).totals['19'].plus_minus, 0);
+});
+test('plus/minus combines goals from all of a player’s shifts and counts the current pair only', () => {
+  let g = on(on(game(), '7', 900), '12', 900);
+  g = record(g, { type: 'stat', metric: 'goals_for' });
+  g = record(g, { type: 'stat', metric: 'goals_against' });
+  g = record(g, { type: 'stat', metric: 'goals_against' });
+  g = record(g, { type: 'pair_change', inPlayers: ['19', '24'], remaining: 840 });
+  g = record(g, { type: 'stat', metric: 'goals_for' });
+  g = on(g, '7', 800, '19');
+  g = record(g, { type: 'stat', metric: 'goals_against' });
+  const totals = derive(g).totals;
+  assert.equal(totals['7'].shifts, 2);
+  assert.equal(totals['7'].plus_minus, -2);
+  assert.equal(totals['12'].plus_minus, -1);
+  assert.equal(totals['19'].plus_minus, 1);
+  assert.equal(totals['24'].plus_minus, 0);
+});
+test('older saved games default to zero goals and zero plus/minus without changing other tallies', () => {
+  const old = on(on(game(), '7', 900), '12', 900);
+  old.events.push({ id: 'old-shot', type: 'stat', period: 1, remaining: 900, player: '7', metric: 'shots_for', strength: '5on5', recorded_at: '2026-11-30T20:00:00Z' });
+  const totals = derive(old).totals;
+  for (const n of old.roster) {
+    assert.equal(totals[n].goals_for, 0);
+    assert.equal(totals[n].goals_against, 0);
+    assert.equal(totals[n].plus_minus, 0);
+  }
+  assert.equal(totals['7'].shots_for, 1);
+  assert.equal(totals['12'].shots_for, 0);
+});
+test('totals CSV contains goal counts and negative numeric plus/minus without a text prefix', () => {
+  const g = record(on(on(game(), '7', 900), '12', 900), { type: 'stat', metric: 'goals_against' });
+  const rows = exportRows(g), headers = rows[0];
+  for (const row of rows.slice(1, 3)) {
+    assert.equal(row[headers.indexOf('goals_for')], 0);
+    assert.equal(row[headers.indexOf('goals_against')], 1);
+    assert.equal(row[headers.indexOf('plus_minus')], -1);
+  }
+  assert.equal(csv([[-1, 0, 1, '-SUM(A1:A2)']]), '\uFEFF"-1","0","1","\'-SUM(A1:A2)"\r\n');
+  assert.ok(!csv(rows).includes("'-1"));
 });
